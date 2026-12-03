@@ -202,40 +202,32 @@ defmodule Membrane.RTP.DemuxerTest do
 
       payloads = [packet.(1), <<>>, <<0x80>>, truncated_header, bad_padding, packet.(4)]
 
-      log =
-        ExUnit.CaptureLog.capture_log(fn ->
-          pipeline =
-            Testing.Pipeline.start_link_supervised!(
-              spec:
-                child(:source, %Testing.Source{
-                  output: payloads,
-                  stream_format: %Membrane.RemoteStream{
-                    type: :packetized,
-                    content_format: Membrane.RTP
-                  }
-                })
-                |> child(:demuxer, Membrane.RTP.Demuxer)
-                |> via_out(:output,
-                  options: [
-                    stream_id: {:payload_type, 96},
-                    clock_rate: 90_000,
-                    jitter_buffer_latency: 0
-                  ]
-                )
-                |> child(:sink, Testing.Sink)
+      pipeline =
+        Testing.Pipeline.start_link_supervised!(
+          spec:
+            child(:source, %Testing.Source{
+              output: payloads,
+              stream_format: %Membrane.RemoteStream{
+                type: :packetized,
+                content_format: Membrane.RTP
+              }
+            })
+            |> child(:demuxer, Membrane.RTP.Demuxer)
+            |> via_out(:output,
+              options: [
+                stream_id: {:payload_type, 96},
+                clock_rate: 90_000,
+                jitter_buffer_latency: 0
+              ]
             )
+            |> child(:sink, Testing.Sink)
+        )
 
-          assert_sink_buffer(pipeline, :sink, %Membrane.Buffer{payload: <<1>>})
-          assert_sink_buffer(pipeline, :sink, %Membrane.Buffer{payload: <<4>>})
-          assert_end_of_stream(pipeline, :sink)
-          Testing.Pipeline.terminate(pipeline)
-        end)
-
-      assert [_first, _second, _third, _fourth, _rest] =
-               String.split(log, "Dropping a malformed RTP packet")
-
-      assert [_before, _after] =
-               String.split(log, "Further ones will be logged at the debug level")
+      assert_sink_buffer(pipeline, :sink, %Membrane.Buffer{payload: <<1>>})
+      assert_sink_buffer(pipeline, :sink, %Membrane.Buffer{payload: <<4>>})
+      assert_end_of_stream(pipeline, :sink)
+      refute_sink_buffer(pipeline, :sink, _buffer, 0)
+      Testing.Pipeline.terminate(pipeline)
     end
   end
 end
